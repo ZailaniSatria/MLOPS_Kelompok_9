@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Environment
+.env
+
+# Dataset
+data/raw/*.csv
+data/processed/*.csv
+
+# MLflow
+mlruns/
+mlartifacts/
+mlflow.db
+
+# Logs
+logs/*
+!logs/.gitkeep
+
+# macOS
+.DS_Store

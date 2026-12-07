@@ -1,0 +1,32 @@
+project:
+  name: ai4i-predictive-maintenance
+  random_state: 42
+
+data:
+  raw_path: data/raw/ai4i2020.csv
+  target: Machine failure
+
+split:
+  train: 0.60
+  validation: 0.10
+  test: 0.10
+  new_batch: 0.20
+
+model:
+  algorithms:
+    - logistic_regression
+    - random_forest
+    - xgboost
+
+mlflow:
+  experiment_name: AI4I-Predictive-Maintenance
+  registered_model: machine_failure_prediction
+
+promotion:
+  min_recall: 0.80
+  min_f1: 0.70
+  min_pr_auc: 0.60
+
+monitoring:
+  psi_threshold: 0.20
+  recall_drop_threshold: 0.05

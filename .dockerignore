@@ -1,0 +1,9 @@
+.git
+.venv
+__pycache__
+.pytest_cache
+.ruff_cache
+mlruns
+mlartifacts
+.env
+.DS_Store
