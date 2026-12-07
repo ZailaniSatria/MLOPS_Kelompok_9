@@ -1,0 +1,16 @@
+pandas
+numpy
+scikit-learn
+xgboost
+mlflow
+optuna
+dvc
+fastapi
+uvicorn
+pydantic
+evidently
+scipy
+pytest
+httpx
+ruff
+pyyaml
