@@ -1,0 +1,62 @@
+schema: '2.0'
+stages:
+  prepare_data:
+    cmd: python -m src.data.split_data
+    deps:
+    - path: data/raw/ai4i2020.csv
+      hash: md5
+      md5: f0adaa9c5e25366c6df1cc2684479871
+      size: 522048
+    - path: params.yaml
+      hash: md5
+      md5: 0abafed37b191a6a2c14be989daac222
+      size: 550
+    - path: src/data/load_data.py
+      hash: md5
+      md5: 3b66a14807534aac9b205a02b7596f60
+      size: 1898
+    - path: src/data/split_data.py
+      hash: md5
+      md5: 0543683730208912fa4ad915c04a1340
+      size: 6690
+    - path: src/data/validate_data.py
+      hash: md5
+      md5: d81bc54b0a1c6461946f875b75477f71
+      size: 3864
+    - path: src/features/preprocess.py
+      hash: md5
+      md5: 1d5e07acb7c6e1cb1a00fe9cab2da97c
+      size: 2132
+    params:
+      params.yaml:
+        data.raw_path: data/raw/ai4i2020.csv
+        project.random_state: 42
+        split.new_batch: 0.2
+        split.test: 0.1
+        split.train: 0.6
+        split.validation: 0.1
+    outs:
+    - path: data/processed/new_batch.csv
+      hash: md5
+      md5: 45657fcbfd502abf5ffadfea6821b778
+      size: 61418
+    - path: data/processed/test.csv
+      hash: md5
+      md5: 4a14f65e0919b7db7d5f2942364fd99b
+      size: 30605
+    - path: data/processed/train.csv
+      hash: md5
+      md5: e48fe1f813931d5eb14ca9853e1c9cbe
+      size: 182770
+    - path: data/processed/validation.csv
+      hash: md5
+      md5: 74f681b57e0cafb3fdbf93938ad3ba11
+      size: 30544
+    - path: reports/data_validation_summary.json
+      hash: md5
+      md5: 67eeaa1a986d1a311e8dd14f659d3592
+      size: 294
+    - path: reports/split_manifest.json
+      hash: md5
+      md5: eab3259bc545f2356bb18d3182086784
+      size: 150123

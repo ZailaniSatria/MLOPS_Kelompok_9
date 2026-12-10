@@ -1,0 +1,13 @@
+{
+  "status": "PASSED",
+  "num_rows": 10000,
+  "num_columns": 14,
+  "missing_values": 0,
+  "duplicate_rows": 0,
+  "target_distribution": {
+    "0": 9661,
+    "1": 339
+  },
+  "failure_rate": 0.0339,
+  "raw_sha256": "dc6630cd9b1f0f853922fad78a1b6436570d3f1ec863f1dd5c4340ac56bc8a8e"
+}
