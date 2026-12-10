@@ -1,0 +1,26 @@
+﻿stages:
+  prepare_data:
+    cmd: python -m src.data.split_data
+    deps:
+      - data/raw/ai4i2020.csv
+      - params.yaml
+      - src/data/load_data.py
+      - src/data/validate_data.py
+      - src/data/split_data.py
+      - src/features/preprocess.py
+    params:
+      - data.raw_path
+      - project.random_state
+      - split.train
+      - split.validation
+      - split.test
+      - split.new_batch
+    outs:
+      - data/processed/train.csv
+      - data/processed/validation.csv
+      - data/processed/test.csv
+      - data/processed/new_batch.csv
+      - reports/data_validation_summary.json:
+          cache: false
+      - reports/split_manifest.json:
+          cache: false
