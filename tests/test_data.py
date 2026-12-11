@@ -80,8 +80,8 @@ def test_split_dataset_non_overlap_and_no_leakage():
 def test_generated_processed_splits_if_present():
     processed_dir = Path("data/processed")
     manifest_path = Path("reports/split_manifest.json")
-    if not manifest_path.exists():
-        pytest.skip("Artefak data belum di-generate secara lokal.")
+    if not manifest_path.exists() or not (processed_dir / 'train.csv').exists():
+        pytest.skip('Artefak data DVC belum di-generate/di-pull di environment ini.')
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert manifest["overlap_udi_count"] == 0
