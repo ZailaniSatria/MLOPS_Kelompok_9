@@ -30,7 +30,7 @@ jobs:
         run: ruff check .
 
       - name: Run Pytest suite
-        run: pytest -v
+        run: python -m pytest -v
 
   docker-build:
     name: Docker Build Check
