@@ -1,0 +1,7 @@
+{
+    "status": "NO_CHAMPION",
+    "registered_model": "machine_failure_prediction",
+    "champion": null,
+    "message": "Tidak ada model yang memenuhi seluruh kriteria promosi. Tidak ada champion yang didaftarkan.",
+    "registered_versions": []
+}
