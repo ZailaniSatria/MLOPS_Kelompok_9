@@ -24,3 +24,6 @@ logs/*
 
 # macOS
 .DS_Store
+
+# Optuna
+optuna_studies.db

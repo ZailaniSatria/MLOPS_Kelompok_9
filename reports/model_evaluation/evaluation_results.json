@@ -1,0 +1,55 @@
+{
+    "models": {
+        "logistic_regression": {
+            "best_params": {
+                "C": 0.0745934328572655
+            },
+            "test_metrics": {
+                "recall": 0.8064516129032258,
+                "f1": 0.2109704641350211,
+                "pr_auc": 0.3844460899439493
+            },
+            "promotion_eligible": false
+        },
+        "random_forest": {
+            "best_params": {
+                "n_estimators": 212,
+                "max_depth": null,
+                "min_samples_split": 3,
+                "min_samples_leaf": 1,
+                "max_features": "sqrt"
+            },
+            "test_metrics": {
+                "recall": 0.5483870967741935,
+                "f1": 0.5396825396825397,
+                "pr_auc": 0.5872769111206825
+            },
+            "promotion_eligible": false
+        },
+        "xgboost": {
+            "best_params": {
+                "n_estimators": 119,
+                "max_depth": 8,
+                "learning_rate": 0.18043311207136256,
+                "subsample": 0.9425192044349383,
+                "colsample_bytree": 0.7913841307520112,
+                "min_child_weight": 1,
+                "gamma": 3.4211651325607844,
+                "scale_pos_weight": 29.416831083724098
+            },
+            "test_metrics": {
+                "recall": 0.7741935483870968,
+                "f1": 0.6153846153846154,
+                "pr_auc": 0.5443392825115128
+            },
+            "promotion_eligible": false
+        }
+    },
+    "thresholds": {
+        "recall": 0.8,
+        "f1": 0.7,
+        "pr_auc": 0.6
+    },
+    "champion_candidate": null,
+    "status": "NO_CHAMPION"
+}
