@@ -9,9 +9,7 @@ from pathlib import Path
 import mlflow
 import mlflow.sklearn
 import yaml
-
 from mlflow import MlflowClient
-
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 

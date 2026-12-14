@@ -31,7 +31,7 @@ Proyek ini bertujuan membangun pipeline MLOps secara end-to-end untuk membrediks
 ## Komponen MLOps
 
 - +x] K1 - Data Management & Versioning (DVC, validasi skema, split non-overlap, preprocessor)
-- [ ] K2 - Model Training & Experiment Tracking
+- [x] K2 - Model Training & Experiment Tracking
 - [ ] K/ - Model Registry
 - [ ] K4 - Model Serving & Containerization
 - +x] K5 - CI/CD & Testing (GitHub Actions: Ruff, Pytest, Docker Build)

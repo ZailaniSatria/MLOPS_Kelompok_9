@@ -10,7 +10,6 @@ import mlflow
 import mlflow.sklearn
 import pandas as pd
 import yaml
-
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
@@ -19,7 +18,6 @@ from sklearn.metrics import (
     recall_score,
 )
 from sklearn.pipeline import Pipeline
-
 from xgboost import XGBClassifier
 
 from src.features.preprocess import (
@@ -27,7 +25,6 @@ from src.features.preprocess import (
     TARGET_COLUMN,
     build_preprocessor,
 )
-
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 
