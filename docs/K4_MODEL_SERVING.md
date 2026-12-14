@@ -256,3 +256,83 @@ https://github.com/ZailaniSatria/MLOPS_Kelompok_9/pull/8
 
 Branch:
 feat/api-deployment
+
+## 14. Integrasi K4–K6
+
+Adapter integrasi tersedia pada:
+
+api/monitoring_adapter.py
+
+Adapter menghubungkan prediction log K4 dengan
+fungsi monitoring K6 tanpa mengubah modul K6.
+
+### Fungsi Adapter
+
+- load_prediction_logs():
+  Membaca file JSONL dan memetakan nama fitur
+  API ke nama kolom asli AI4I 2020.
+
+- prepare_drift_data():
+  Mengambil enam fitur mentah untuk perhitungan PSI.
+
+- prepare_performance_data():
+  Mengambil label aktual, prediksi, dan probabilitas
+  dari observasi yang memiliki label aktual.
+
+### Contoh Penggunaan
+
+```python
+from api.monitoring_adapter import (
+    load_prediction_logs,
+    prepare_drift_data,
+    prepare_performance_data,
+)
+
+from src.monitoring.drift_report import feature_psi
+from src.monitoring.performance import evaluate_performance
+
+logs = load_prediction_logs()
+
+if not logs.empty:
+    current = prepare_drift_data(logs)
+
+    # Reference merupakan data referensi model.
+    # PSI dapat dihitung setelah reference tersedia.
+    # psi = feature_psi(reference, current)
+
+    y_true, y_pred, probabilities = (
+        prepare_performance_data(logs)
+    )
+
+    metrics = evaluate_performance(
+        y_true,
+        y_pred,
+        probabilities,
+        min_failures=1,
+    )
+```
+
+Nilai min_failures pada contoh hanya untuk ilustrasi.
+Batas minimum aktual harus disepakati dengan K6.
+
+Monitoring performa harus menggunakan data dari
+versi model dan periode monitoring yang sesuai.
+
+### Hasil Pengujian Integrasi
+
+- Unit dan integration testing adapter: 7 passed.
+- Repository testing: 60 passed, 1 skipped.
+- Ruff: All checks passed.
+- Failed tests: 0.
+
+Pengujian integrasi menggunakan fixture terkontrol,
+bukan hasil prediksi model champion aktual.
+
+Kompatibilitas adapter dengan fungsi feature_psi()
+dan evaluate_performance() telah teruji.
+
+Monitoring aktual masih membutuhkan model champion,
+prediction log, reference data, dan label aktual.
+
+Adapter belum menjalankan monitoring atau retraining
+secara otomatis.
