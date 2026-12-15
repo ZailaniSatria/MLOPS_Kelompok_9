@@ -18,6 +18,7 @@ from src.models.evaluate import (
 )
 from src.models.promotion import evaluate_promotion
 from src.models.registry_adapter import load_champion_model
+from src.models.registry_promotion import register_challenger
 from src.models.retrain import (
     prepare_adaptation,
     split_adaptation_evaluation,
@@ -37,6 +38,9 @@ def run_retraining(
     best_params=None,
     evaluation_ratio=0.3,
     tests_passed=False,
+    champion_metadata=None,
+    persist_challenger=False,
+    allow_promotion=False,
 ):
     """Menjalankan retraining apabila seluruh prasyarat tersedia."""
 
@@ -46,6 +50,14 @@ def run_retraining(
             "trigger": False,
             "promote": False,
             "reason": "Ambang retraining tidak terlampaui.",
+        }
+
+    if monitoring_results.get("source") == "prediction_log":
+        return {
+            "status": "UNSUPPORTED_SOURCE",
+            "trigger": True,
+            "promote": False,
+            "reason": "Retraining memerlukan batch data berlabel.",
         }
 
     if champion is None:
@@ -63,6 +75,24 @@ def run_retraining(
             "promote": False,
             "reason": "Konfigurasi training belum tersedia.",
         }
+
+    if persist_challenger and champion_metadata is None:
+        raise ValueError(
+            "Metadata champion diperlukan untuk logging MLflow."
+        )
+
+    if (
+        persist_challenger
+        and champion_metadata.model is not champion
+    ):
+        raise ValueError(
+            "Metadata tidak sesuai dengan model champion."
+        )
+
+    if allow_promotion and not persist_challenger:
+        raise ValueError(
+            "Promosi memerlukan penyimpanan challenger."
+        )
 
     random_state = params["project"]["random_state"]
 
@@ -116,7 +146,7 @@ def run_retraining(
         tests_passed=tests_passed,
     )
 
-    return {
+    result = {
         "status": promotion["status"],
         "trigger": True,
         "algorithm": algorithm,
@@ -129,7 +159,25 @@ def run_retraining(
         "promote": promotion["promote"],
         "reasons": promotion["reasons"],
         "registry_updated": False,
+        "alias_updated": False,
     }
+
+    if persist_challenger:
+        registry_result = register_challenger(
+            challenger=challenger,
+            champion=champion_metadata,
+            champion_metrics=champion_metrics,
+            challenger_metrics=challenger_metrics,
+            params=params,
+            algorithm=algorithm,
+            best_params=best_params,
+            tests_passed=tests_passed,
+            allow_promotion=allow_promotion,
+        )
+
+        result.update(registry_result)
+
+    return result
 
 
 def run_retraining_from_registry(
@@ -141,10 +189,15 @@ def run_retraining_from_registry(
     evaluation_results=None,
     evaluation_ratio=0.3,
     tests_passed=False,
+    persist_challenger=False,
+    allow_promotion=False,
 ):
     """Menghubungkan automated retraining dengan MLflow Registry."""
 
-    if not monitoring_results["decision"]["trigger"]:
+    if (
+        not monitoring_results["decision"]["trigger"]
+        or monitoring_results.get("source") == "prediction_log"
+    ):
         return run_retraining(
             monitoring_results,
             train,
@@ -166,6 +219,7 @@ def run_retraining_from_registry(
 
     algorithm = champion.algorithm
     best_params = None
+    configuration_verified = False
 
     if evaluation_results is not None:
         model_config = evaluation_results.get(
@@ -173,6 +227,12 @@ def run_retraining_from_registry(
         ).get(algorithm, {})
 
         best_params = model_config.get("best_params")
+
+        configuration_verified = (
+            best_params is not None
+            and bool(champion.run_id)
+            and model_config.get("run_id") == champion.run_id
+        )
 
     result = run_retraining(
         monitoring_results,
@@ -184,12 +244,18 @@ def run_retraining_from_registry(
         best_params=best_params,
         evaluation_ratio=evaluation_ratio,
         tests_passed=tests_passed,
+        champion_metadata=champion,
+        persist_challenger=persist_challenger,
+        allow_promotion=(
+            allow_promotion and configuration_verified
+        ),
     )
 
     result.update({
         "registered_model": model_name,
         "champion_version": champion.version,
         "champion_run_id": champion.run_id,
+        "configuration_verified": configuration_verified,
     })
 
     return result
@@ -238,6 +304,9 @@ def main():
         new_batch,
         params,
         evaluation_results=evaluation_results,
+        persist_challenger=True,
+        allow_promotion=False,
+        tests_passed=False,
     )
 
     output_path = (

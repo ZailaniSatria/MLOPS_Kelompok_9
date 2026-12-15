@@ -24,6 +24,7 @@ def params():
         },
         "mlflow": {
             "registered_model": "machine_failure_prediction",
+            "experiment_name": "AI4I-Test",
         },
     }
 
@@ -42,12 +43,8 @@ def dataset():
 
 
 def test_no_retraining(params, dataset):
-    monitoring = {
-        "decision": {"trigger": False},
-    }
-
     result = run_retraining(
-        monitoring,
+        {"decision": {"trigger": False}},
         dataset,
         dataset,
         params,
@@ -59,12 +56,8 @@ def test_no_retraining(params, dataset):
 
 
 def test_no_champion(params, dataset):
-    monitoring = {
-        "decision": {"trigger": True},
-    }
-
     result = run_retraining(
-        monitoring,
+        {"decision": {"trigger": True}},
         dataset,
         dataset,
         params,
@@ -78,12 +71,8 @@ def test_missing_training_configuration(
     params,
     dataset,
 ):
-    monitoring = {
-        "decision": {"trigger": True},
-    }
-
     result = run_retraining(
-        monitoring,
+        {"decision": {"trigger": True}},
         dataset,
         dataset,
         params,
@@ -122,10 +111,6 @@ def test_retraining_promotion_gate(
     tests_passed,
     expected,
 ):
-    monitoring = {
-        "decision": {"trigger": True},
-    }
-
     champion = Mock()
     challenger = Mock()
 
@@ -157,7 +142,7 @@ def test_retraining_promotion_gate(
     new_batch = dataset.iloc[60:].copy()
 
     result = run_retraining(
-        monitoring,
+        {"decision": {"trigger": True}},
         train,
         new_batch,
         params,
@@ -181,7 +166,6 @@ def test_retraining_promotion_gate(
 
     assert len(X_fit) == 102
     assert len(y_fit) == 102
-
     assert metrics.call_count == 2
 
     champion_eval = metrics.call_args_list[0].args
@@ -353,3 +337,189 @@ def test_registry_retraining_integration(
     }
     assert arguments["evaluation_ratio"] == 0.3
     assert arguments["tests_passed"] is False
+    assert arguments["persist_challenger"] is False
+
+
+def test_challenger_passed_to_registry(
+    monkeypatch,
+    params,
+    dataset,
+):
+    champion = Mock()
+    challenger = Mock()
+
+    metadata = Mock()
+    metadata.model = champion
+
+    monkeypatch.setattr(
+        "src.models.run_retraining.build_estimator",
+        Mock(),
+    )
+
+    monkeypatch.setattr(
+        "src.models.run_retraining.Pipeline",
+        Mock(return_value=challenger),
+    )
+
+    monkeypatch.setattr(
+        "src.models.run_retraining.calculate_metrics",
+        Mock(side_effect=[
+            {
+                "recall": 0.80,
+                "f1": 0.70,
+                "pr_auc": 0.65,
+            },
+            {
+                "recall": 0.90,
+                "f1": 0.80,
+                "pr_auc": 0.75,
+            },
+        ]),
+    )
+
+    register = Mock(return_value={
+        "status": "PROMOTION_DISABLED",
+        "registry_updated": False,
+        "alias_updated": False,
+        "challenger_run_id": "test-challenger-run",
+    })
+
+    monkeypatch.setattr(
+        "src.models.run_retraining.register_challenger",
+        register,
+    )
+
+    result = run_retraining(
+        {"decision": {"trigger": True}},
+        dataset.iloc[:60].copy(),
+        dataset.iloc[60:].copy(),
+        params,
+        champion=champion,
+        algorithm="random_forest",
+        best_params={"n_estimators": 30},
+        champion_metadata=metadata,
+        persist_challenger=True,
+        allow_promotion=False,
+        tests_passed=True,
+    )
+
+    assert result["status"] == "PROMOTION_DISABLED"
+    assert result["alias_updated"] is False
+    assert result["challenger_run_id"] == (
+        "test-challenger-run"
+    )
+
+    register.assert_called_once()
+
+    arguments = register.call_args.kwargs
+
+    assert arguments["challenger"] is challenger
+    assert arguments["champion"] is metadata
+    assert arguments["allow_promotion"] is False
+
+
+def test_persistence_requires_metadata(params, dataset):
+    with pytest.raises(
+        ValueError,
+        match="Metadata champion",
+    ):
+        run_retraining(
+            {"decision": {"trigger": True}},
+            dataset,
+            dataset,
+            params,
+            champion=Mock(),
+            algorithm="random_forest",
+            best_params={"n_estimators": 10},
+            persist_challenger=True,
+        )
+
+
+@pytest.mark.parametrize(
+    "run_id,expected",
+    [
+        ("different-run", False),
+        ("test-run-001", True),
+    ],
+)
+def test_verify_configuration_before_promotion(
+    monkeypatch,
+    params,
+    dataset,
+    run_id,
+    expected,
+):
+    champion = Mock()
+    champion.algorithm = "random_forest"
+    champion.version = "3"
+    champion.run_id = "test-run-001"
+
+    monkeypatch.setattr(
+        "src.models.run_retraining.load_champion_model",
+        Mock(return_value=champion),
+    )
+
+    runner = Mock(return_value={
+        "status": "RETAIN",
+        "registry_updated": False,
+    })
+
+    monkeypatch.setattr(
+        "src.models.run_retraining.run_retraining",
+        runner,
+    )
+
+    result = run_retraining_from_registry(
+        {"decision": {"trigger": True}},
+        dataset,
+        dataset,
+        params,
+        evaluation_results={
+            "models": {
+                "random_forest": {
+                    "best_params": {
+                        "n_estimators": 30,
+                    },
+                    "run_id": run_id,
+                },
+            },
+        },
+        tests_passed=True,
+        persist_challenger=True,
+        allow_promotion=True,
+    )
+
+    assert result["configuration_verified"] is expected
+
+    assert (
+        runner.call_args.kwargs["allow_promotion"]
+        is expected
+    )
+
+
+def test_prediction_log_cannot_trigger_batch_retraining(
+    monkeypatch,
+    params,
+    dataset,
+):
+    loader = Mock()
+
+    monkeypatch.setattr(
+        "src.models.run_retraining.load_champion_model",
+        loader,
+    )
+
+    result = run_retraining_from_registry(
+        {
+            "source": "prediction_log",
+            "decision": {"trigger": True},
+        },
+        dataset,
+        dataset,
+        params,
+    )
+
+    assert result["status"] == "UNSUPPORTED_SOURCE"
+    assert result["promote"] is False
+
+    loader.assert_not_called()
