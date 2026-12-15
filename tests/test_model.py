@@ -1,5 +1,4 @@
-
-import numpy as np
+﻿import numpy as np
 import pandas as pd
 import pytest
 from sklearn.linear_model import LogisticRegression
@@ -9,6 +8,8 @@ from src.features.preprocess import (
     TARGET_COLUMN,
     build_preprocessor,
 )
+from src.models.evaluate import calculate_metrics
+from src.models.tune import find_best_threshold
 
 
 @pytest.fixture
@@ -117,3 +118,35 @@ def test_missing_feature_raises_error(sample_data):
 
     with pytest.raises((ValueError, KeyError)):
         pipeline.predict(X_missing)
+
+
+def test_find_best_threshold_meets_min_recall():
+    """Memastikan pencarian threshold memenuhi syarat recall minimum."""
+    y_true = pd.Series([0, 0, 0, 1, 1, 1])
+    probabilities = np.array([0.10, 0.20, 0.35, 0.40, 0.70, 0.90])
+
+    threshold, best_f1, best_recall = find_best_threshold(
+        probabilities,
+        y_true,
+        min_recall=0.80,
+    )
+
+    assert 0.15 <= threshold <= 0.85
+    assert best_recall >= 0.80
+    assert best_f1 > 0.0
+
+
+def test_calculate_metrics_custom_threshold(sample_data):
+    """Memastikan evaluasi metrik mendukung threshold kustom."""
+    X, y = sample_data
+
+    pipeline = Pipeline([
+        ("preprocessor", build_preprocessor()),
+        ("model", LogisticRegression(max_iter=1000)),
+    ])
+    pipeline.fit(X, y)
+
+    metrics = calculate_metrics(pipeline, X, y, threshold=0.45)
+
+    assert set(metrics.keys()) == {"recall", "f1", "pr_auc"}
+    assert all(0.0 <= val <= 1.0 for val in metrics.values())
