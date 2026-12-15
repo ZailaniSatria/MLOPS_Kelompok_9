@@ -17,6 +17,7 @@ from src.models.evaluate import (
     calculate_metrics,
 )
 from src.models.promotion import evaluate_promotion
+from src.models.registry_adapter import load_champion_model
 from src.models.retrain import (
     prepare_adaptation,
     split_adaptation_evaluation,
@@ -131,8 +132,71 @@ def run_retraining(
     }
 
 
+def run_retraining_from_registry(
+    monitoring_results,
+    train,
+    new_batch,
+    params,
+    *,
+    evaluation_results=None,
+    evaluation_ratio=0.3,
+    tests_passed=False,
+):
+    """Menghubungkan automated retraining dengan MLflow Registry."""
+
+    if not monitoring_results["decision"]["trigger"]:
+        return run_retraining(
+            monitoring_results,
+            train,
+            new_batch,
+            params,
+        )
+
+    model_name = params["mlflow"]["registered_model"]
+
+    champion = load_champion_model(model_name)
+
+    if champion is None:
+        return {
+            "status": "NO_CHAMPION",
+            "trigger": True,
+            "promote": False,
+            "reason": "Model champion belum tersedia.",
+        }
+
+    algorithm = champion.algorithm
+    best_params = None
+
+    if evaluation_results is not None:
+        model_config = evaluation_results.get(
+            "models", {}
+        ).get(algorithm, {})
+
+        best_params = model_config.get("best_params")
+
+    result = run_retraining(
+        monitoring_results,
+        train,
+        new_batch,
+        params,
+        champion=champion.model,
+        algorithm=algorithm,
+        best_params=best_params,
+        evaluation_ratio=evaluation_ratio,
+        tests_passed=tests_passed,
+    )
+
+    result.update({
+        "registered_model": model_name,
+        "champion_version": champion.version,
+        "champion_run_id": champion.run_id,
+    })
+
+    return result
+
+
 def main():
-    """Menjalankan pemeriksaan retraining dari laporan K6."""
+    """Menjalankan retraining berdasarkan monitoring dan registry."""
 
     with (ROOT_DIR / "params.yaml").open(
         encoding="utf-8"
@@ -152,11 +216,28 @@ def main():
         ROOT_DIR / "data/processed/new_batch.csv"
     )
 
-    results = run_retraining(
+    evaluation_path = (
+        ROOT_DIR
+        / "reports/model_evaluation/evaluation_results.json"
+    )
+
+    evaluation_results = None
+
+    if (
+        monitoring_results["decision"]["trigger"]
+        and evaluation_path.exists()
+    ):
+        with evaluation_path.open(
+            encoding="utf-8"
+        ) as file:
+            evaluation_results = json.load(file)
+
+    results = run_retraining_from_registry(
         monitoring_results,
         train,
         new_batch,
         params,
+        evaluation_results=evaluation_results,
     )
 
     output_path = (

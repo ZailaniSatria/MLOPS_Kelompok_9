@@ -5,7 +5,10 @@ from unittest.mock import Mock
 import pandas as pd
 import pytest
 
-from src.models.run_retraining import run_retraining
+from src.models.run_retraining import (
+    run_retraining,
+    run_retraining_from_registry,
+)
 
 
 @pytest.fixture
@@ -18,6 +21,9 @@ def params():
             "min_recall": 0.80,
             "min_f1": 0.70,
             "min_pr_auc": 0.60,
+        },
+        "mlflow": {
+            "registered_model": "machine_failure_prediction",
         },
     }
 
@@ -193,3 +199,157 @@ def test_retraining_promotion_gate(
         champion_eval[2],
         challenger_eval[2],
     )
+
+
+def test_registry_skipped_without_trigger(
+    monkeypatch,
+    params,
+    dataset,
+):
+    loader = Mock()
+
+    monkeypatch.setattr(
+        "src.models.run_retraining.load_champion_model",
+        loader,
+    )
+
+    result = run_retraining_from_registry(
+        {"decision": {"trigger": False}},
+        dataset,
+        dataset,
+        params,
+    )
+
+    assert result["status"] == "NO_RETRAIN"
+    assert result["trigger"] is False
+    assert result["promote"] is False
+
+    loader.assert_not_called()
+
+
+def test_registry_champion_unavailable(
+    monkeypatch,
+    params,
+    dataset,
+):
+    loader = Mock(return_value=None)
+
+    monkeypatch.setattr(
+        "src.models.run_retraining.load_champion_model",
+        loader,
+    )
+
+    result = run_retraining_from_registry(
+        {"decision": {"trigger": True}},
+        dataset,
+        dataset,
+        params,
+    )
+
+    assert result["status"] == "NO_CHAMPION"
+    assert result["trigger"] is True
+    assert result["promote"] is False
+
+    loader.assert_called_once_with(
+        "machine_failure_prediction"
+    )
+
+
+def test_registry_missing_configuration(
+    monkeypatch,
+    params,
+    dataset,
+):
+    champion = Mock()
+    champion.algorithm = "random_forest"
+    champion.version = "3"
+    champion.run_id = "test-run-001"
+
+    monkeypatch.setattr(
+        "src.models.run_retraining.load_champion_model",
+        Mock(return_value=champion),
+    )
+
+    result = run_retraining_from_registry(
+        {"decision": {"trigger": True}},
+        dataset,
+        dataset,
+        params,
+    )
+
+    assert result["status"] == "CONFIG_UNAVAILABLE"
+    assert result["champion_version"] == "3"
+    assert result["champion_run_id"] == "test-run-001"
+    assert result["promote"] is False
+
+
+def test_registry_retraining_integration(
+    monkeypatch,
+    params,
+    dataset,
+):
+    champion = Mock()
+    champion.algorithm = "random_forest"
+    champion.version = "3"
+    champion.run_id = "test-run-001"
+
+    loader = Mock(return_value=champion)
+
+    monkeypatch.setattr(
+        "src.models.run_retraining.load_champion_model",
+        loader,
+    )
+
+    runner = Mock(return_value={
+        "status": "RETAIN",
+        "trigger": True,
+        "promote": False,
+        "registry_updated": False,
+    })
+
+    monkeypatch.setattr(
+        "src.models.run_retraining.run_retraining",
+        runner,
+    )
+
+    evaluation_results = {
+        "models": {
+            "random_forest": {
+                "best_params": {
+                    "n_estimators": 10,
+                },
+            },
+        },
+    }
+
+    result = run_retraining_from_registry(
+        {"decision": {"trigger": True}},
+        dataset,
+        dataset,
+        params,
+        evaluation_results=evaluation_results,
+    )
+
+    assert result["status"] == "RETAIN"
+    assert result["registered_model"] == (
+        "machine_failure_prediction"
+    )
+    assert result["champion_version"] == "3"
+    assert result["champion_run_id"] == "test-run-001"
+    assert result["registry_updated"] is False
+
+    loader.assert_called_once_with(
+        "machine_failure_prediction"
+    )
+
+    runner.assert_called_once()
+
+    arguments = runner.call_args.kwargs
+
+    assert arguments["champion"] is champion.model
+    assert arguments["algorithm"] == "random_forest"
+    assert arguments["best_params"] == {
+        "n_estimators": 10,
+    }
+    assert arguments["evaluation_ratio"] == 0.3
+    assert arguments["tests_passed"] is False
