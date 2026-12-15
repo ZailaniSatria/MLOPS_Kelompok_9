@@ -4,7 +4,6 @@ import pandas as pd
 import pytest
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
-
 from src.features.preprocess import (
     RAW_FEATURE_COLUMNS,
     TARGET_COLUMN,

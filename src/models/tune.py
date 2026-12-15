@@ -1,5 +1,4 @@
-
-"""Hyperparameter tuning menggunakan Optuna dan MLflow."""
+﻿"""Hyperparameter tuning menggunakan Optuna dan MLflow."""
 
 from __future__ import annotations
 
@@ -8,6 +7,7 @@ from pathlib import Path
 
 import mlflow
 import mlflow.sklearn
+import numpy as np
 import optuna
 import pandas as pd
 import yaml
@@ -82,9 +82,48 @@ def load_training_data():
     return X_train, y_train, X_validation, y_validation
 
 
-def calculate_metrics(model, X, y) -> dict:
-    predictions = model.predict(X)
+def find_best_threshold(
+    probabilities: np.ndarray,
+    y_true: pd.Series,
+    min_recall: float = 0.80,
+) -> tuple[float, float, float]:
+    """Mencari threshold probabilitas terbaik pada data validation."""
+    thresholds = np.linspace(0.15, 0.85, 71)
+    best_threshold = 0.50
+    best_f1 = -1.0
+    best_recall = 0.0
+
+    eligible_candidates = []
+    fallback_candidates = []
+
+    for thresh in thresholds:
+        preds = (probabilities >= thresh).astype(int)
+        rec = float(recall_score(y_true, preds, zero_division=0))
+        f1 = float(f1_score(y_true, preds, zero_division=0))
+        candidate = (f1, rec, float(thresh))
+
+        if rec >= min_recall:
+            eligible_candidates.append(candidate)
+        fallback_candidates.append(candidate)
+
+    pool = eligible_candidates if eligible_candidates else fallback_candidates
+    if pool:
+        best_f1, best_recall, best_threshold = max(
+            pool,
+            key=lambda item: (item[0], item[1]),
+        )
+
+    return best_threshold, best_f1, best_recall
+
+
+def calculate_metrics(
+    model: Pipeline,
+    X: pd.DataFrame,
+    y: pd.Series,
+    threshold: float = 0.50,
+) -> dict:
     probabilities = model.predict_proba(X)[:, 1]
+    predictions = (probabilities >= threshold).astype(int)
 
     return {
         "recall": float(
@@ -101,7 +140,7 @@ def calculate_metrics(model, X, y) -> dict:
 
 def build_estimator(
     algorithm: str,
-    trial: optuna.Trial,
+    trial: optuna.Trial | optuna.trial.FixedTrial,
     random_state: int,
     negative_count: int,
     positive_count: int,
@@ -186,6 +225,7 @@ def tune_algorithm(
     y_validation: pd.Series,
     random_state: int,
     n_trials: int,
+    min_recall: float,
     train_hash: str,
 ) -> dict:
 
@@ -218,13 +258,25 @@ def tune_algorithm(
         ):
             pipeline.fit(X_train, y_train)
 
-            train_metrics = calculate_metrics(
-                pipeline, X_train, y_train
+            val_probs = pipeline.predict_proba(X_validation)[:, 1]
+            best_thresh, val_f1, val_recall = find_best_threshold(
+                val_probs,
+                y_validation,
+                min_recall=min_recall,
+            )
+            val_pr_auc = float(
+                average_precision_score(y_validation, val_probs)
             )
 
-            validation_metrics = calculate_metrics(
-                pipeline, X_validation, y_validation
+            train_metrics = calculate_metrics(
+                pipeline, X_train, y_train, threshold=best_thresh
             )
+
+            validation_metrics = {
+                "recall": val_recall,
+                "f1": val_f1,
+                "pr_auc": val_pr_auc,
+            }
 
             mlflow.set_tags({
                 "algorithm": algorithm,
@@ -234,6 +286,7 @@ def tune_algorithm(
             })
 
             mlflow.log_params(trial.params)
+            mlflow.log_param("decision_threshold", best_thresh)
 
             mlflow.log_metrics({
                 f"train_{name}": value
@@ -245,17 +298,11 @@ def tune_algorithm(
                 for name, value in validation_metrics.items()
             })
 
-            trial.set_user_attr(
-                "validation_recall",
-                validation_metrics["recall"],
-            )
+            trial.set_user_attr("best_threshold", best_thresh)
+            trial.set_user_attr("validation_recall", val_recall)
+            trial.set_user_attr("validation_pr_auc", val_pr_auc)
 
-            trial.set_user_attr(
-                "validation_pr_auc",
-                validation_metrics["pr_auc"],
-            )
-
-            return validation_metrics["f1"]
+            return val_f1
 
     study = optuna.create_study(
         direction="maximize",
@@ -279,6 +326,9 @@ def tune_algorithm(
             show_progress_bar=False,
         )
 
+        best_thresh = float(
+            study.best_trial.user_attrs.get("best_threshold", 0.50)
+        )
         best_trial = optuna.trial.FixedTrial(study.best_params)
 
         best_estimator = build_estimator(
@@ -299,21 +349,22 @@ def tune_algorithm(
         best_pipeline.fit(X_train, y_train)
 
         train_metrics = calculate_metrics(
-            best_pipeline, X_train, y_train
+            best_pipeline, X_train, y_train, threshold=best_thresh
         )
 
         validation_metrics = calculate_metrics(
-            best_pipeline, X_validation, y_validation
+            best_pipeline, X_validation, y_validation, threshold=best_thresh
         )
 
         mlflow.log_params({
             f"best_{name}": value
             for name, value in study.best_params.items()
         })
+        mlflow.log_param("best_decision_threshold", best_thresh)
 
         mlflow.log_metric(
             "best_validation_f1",
-            study.best_value,
+            float(validation_metrics["f1"]),
         )
 
         mlflow.log_metrics({
@@ -337,7 +388,8 @@ def tune_algorithm(
         result = {
             "algorithm": algorithm,
             "best_params": study.best_params,
-            "best_validation_f1": float(study.best_value),
+            "best_threshold": best_thresh,
+            "best_validation_f1": float(validation_metrics["f1"]),
             "validation_metrics": validation_metrics,
             "train_metrics": train_metrics,
             "n_trials_total": len(study.trials),
@@ -346,6 +398,7 @@ def tune_algorithm(
     print(f"\nHasil tuning: {algorithm}")
     print(f"Jumlah trial total: {result['n_trials_total']}")
     print(f"Best parameters: {result['best_params']}")
+    print(f"Best threshold: {result['best_threshold']:.4f}")
     print(f"Train metrics: {result['train_metrics']}")
     print(f"Validation metrics: {result['validation_metrics']}")
 
@@ -356,6 +409,7 @@ def tune_models() -> dict:
     params = load_params()
 
     random_state = params["project"]["random_state"]
+    min_recall = float(params.get("promotion", {}).get("min_recall", 0.80))
 
     X_train, y_train, X_validation, y_validation = (
         load_training_data()
@@ -382,6 +436,7 @@ def tune_models() -> dict:
             y_validation=y_validation,
             random_state=random_state,
             n_trials=n_trials,
+            min_recall=min_recall,
             train_hash=train_hash,
         )
 
@@ -392,7 +447,8 @@ def tune_models() -> dict:
     for algorithm, result in results.items():
         print(
             f"{algorithm}: "
-            f"F1 validation = {result['best_validation_f1']:.4f}"
+            f"F1 validation = {result['best_validation_f1']:.4f} "
+            f"(threshold={result['best_threshold']:.2f})"
         )
 
     print(f"\nDatabase Optuna: {OPTUNA_DB}")

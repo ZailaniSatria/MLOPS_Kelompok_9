@@ -1,5 +1,4 @@
-
-"""Model registration menggunakan MLflow Model Registry."""
+﻿"""Model registration menggunakan MLflow Model Registry."""
 
 from __future__ import annotations
 
@@ -34,6 +33,21 @@ def load_evaluation_results() -> dict:
 
     with open(REPORT_PATH, encoding="utf-8") as file:
         return json.load(file)
+
+
+def resolve_artifact_uri(client: MlflowClient, run_id: str) -> str:
+    """Menentukan URI artefak model pada run MLflow."""
+    artifacts = client.list_artifacts(run_id)
+    artifact_names = {item.path for item in artifacts}
+
+    if "evaluated_model" in artifact_names:
+        return f"runs:/{run_id}/evaluated_model"
+    if "model" in artifact_names:
+        return f"runs:/{run_id}/model"
+    if "best_model" in artifact_names:
+        return f"runs:/{run_id}/best_model"
+
+    return f"runs:/{run_id}/evaluated_model"
 
 
 def register_models() -> dict:
@@ -102,31 +116,45 @@ def register_models() -> dict:
 
     print(f"\nKandidat champion: {champion_candidate}")
 
-    # Mencari run MLflow terbaik untuk model tersebut.
-    runs = client.search_runs(
-        experiment_ids=[
-            client.get_experiment_by_name(experiment_name).experiment_id
-        ],
-        filter_string=(
-            f"tags.algorithm = '{champion_candidate}' "
-            "AND tags.stage = 'evaluation'"
-        ),
-        order_by=["start_time DESC"],
-        max_results=10,
-    )
+    candidate_info = eligible_models[champion_candidate]
+    selected_run_id = candidate_info.get("run_id")
 
-    if not runs:
-        raise RuntimeError(
-            f"Run evaluasi MLflow tidak ditemukan untuk {champion_candidate}."
+    if not selected_run_id:
+        experiment = client.get_experiment_by_name(experiment_name)
+        if experiment is None:
+            raise RuntimeError(
+                f"Experiment MLflow tidak ditemukan: {experiment_name}"
+            )
+
+        runs = client.search_runs(
+            experiment_ids=[experiment.experiment_id],
+            filter_string=(
+                f"tags.algorithm = '{champion_candidate}' "
+                "AND tags.stage = 'final_test_evaluation'"
+            ),
+            order_by=["start_time DESC"],
+            max_results=10,
         )
 
-    selected_run = runs[0]
+        if not runs:
+            raise RuntimeError(
+                f"Run evaluasi MLflow tidak ditemukan untuk {champion_candidate}."
+            )
 
-    model_uri = f"runs:/{selected_run.info.run_id}/model"
+        selected_run_id = runs[0].info.run_id
+
+    model_uri = resolve_artifact_uri(client, selected_run_id)
 
     model_version = mlflow.register_model(
         model_uri=model_uri,
         name=registered_model_name,
+    )
+
+    # Menetapkan alias champion ke versi model yang baru didaftarkan.
+    client.set_registered_model_alias(
+        name=registered_model_name,
+        alias="champion",
+        version=model_version.version,
     )
 
     # Menandai versi yang terdaftar.
@@ -141,19 +169,19 @@ def register_models() -> dict:
         name=registered_model_name,
         version=model_version.version,
         key="promotion_status",
-        value="champion_candidate",
+        value="champion",
     )
 
     result = {
         "status": "REGISTERED",
         "registered_model": registered_model_name,
         "champion": champion_candidate,
-        "model_version": model_version.version,
-        "run_id": selected_run.info.run_id,
-        "test_metrics": evaluation["models"][
-            champion_candidate
-        ]["test_metrics"],
-        "registered_versions": [model_version.version],
+        "alias": "champion",
+        "model_version": str(model_version.version),
+        "run_id": selected_run_id,
+        "test_metrics": candidate_info["test_metrics"],
+        "decision_threshold": candidate_info.get("decision_threshold"),
+        "registered_versions": [str(model_version.version)],
     }
 
     output_path = (
@@ -171,8 +199,9 @@ def register_models() -> dict:
 
     print("\nModel berhasil didaftarkan.")
     print(f"Champion: {champion_candidate}")
-    print(f"Version: {model_version.version}")
-    print(f"Laporan: {report_file}")
+    print(f"Alias   : champion -> v{model_version.version}")
+    print(f"Run ID  : {selected_run_id}")
+    print(f"Laporan : {report_file}")
 
     return result
 
