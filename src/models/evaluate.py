@@ -1,5 +1,4 @@
-
-"""Evaluasi model hasil tuning menggunakan data test dan MLflow."""
+﻿"""Evaluasi model hasil tuning menggunakan data test dan MLflow."""
 
 from __future__ import annotations
 
@@ -8,6 +7,7 @@ from pathlib import Path
 
 import mlflow
 import mlflow.sklearn
+import numpy as np
 import optuna
 import pandas as pd
 import yaml
@@ -37,8 +37,8 @@ def load_params() -> dict:
         return yaml.safe_load(file)
 
 
-def load_best_params(algorithm: str) -> dict:
-    """Mengambil parameter terbaik dari database Optuna."""
+def load_best_tuning_config(algorithm: str) -> tuple[dict, float]:
+    """Mengambil parameter terbaik dan threshold validasi dari database Optuna."""
     database_path = ROOT_DIR / "optuna_studies.db"
 
     if not database_path.exists():
@@ -52,7 +52,11 @@ def load_best_params(algorithm: str) -> dict:
         storage=f"sqlite:///{database_path.as_posix()}",
     )
 
-    return study.best_params
+    best_threshold = float(
+        study.best_trial.user_attrs.get("best_threshold", 0.50)
+    )
+
+    return study.best_params, best_threshold
 
 
 def load_data():
@@ -148,10 +152,15 @@ def build_estimator(
     raise ValueError(f"Algoritma tidak dikenal: {algorithm}")
 
 
-def calculate_metrics(model, X, y) -> dict:
+def calculate_metrics(
+    model: Pipeline,
+    X: pd.DataFrame,
+    y: pd.Series,
+    threshold: float = 0.50,
+) -> dict:
     """Menghitung metrik evaluasi."""
-    predictions = model.predict(X)
     probabilities = model.predict_proba(X)[:, 1]
+    predictions = (probabilities >= threshold).astype(np.int64)
 
     return {
         "recall": float(
@@ -191,7 +200,7 @@ def evaluate_models() -> dict:
 
     for algorithm in params["model"]["algorithms"]:
 
-        best_params = load_best_params(algorithm)
+        best_params, decision_threshold = load_best_tuning_config(algorithm)
 
         estimator = build_estimator(
             algorithm,
@@ -209,16 +218,19 @@ def evaluate_models() -> dict:
 
         with mlflow.start_run(
             run_name=f"test_evaluation_{algorithm}"
-        ):
+        ) as active_run:
+
+            run_id = active_run.info.run_id
 
             # Melatih ulang menggunakan train + validation.
             pipeline.fit(X_train, y_train)
 
-            # Evaluasi dilakukan pada data test.
+            # Evaluasi dilakukan pada data test menggunakan threshold validasi.
             test_metrics = calculate_metrics(
                 pipeline,
                 X_test,
                 y_test,
+                threshold=decision_threshold,
             )
 
             # Pemeriksaan seluruh kriteria promosi.
@@ -235,6 +247,7 @@ def evaluate_models() -> dict:
             })
 
             mlflow.log_params(best_params)
+            mlflow.log_param("decision_threshold", decision_threshold)
 
             mlflow.log_metrics({
                 f"test_{metric}": value
@@ -253,13 +266,17 @@ def evaluate_models() -> dict:
             )
 
             results[algorithm] = {
+                "run_id": run_id,
                 "best_params": best_params,
+                "decision_threshold": decision_threshold,
                 "test_metrics": test_metrics,
                 "promotion_eligible": passed,
             }
 
             print(f"\nModel: {algorithm}")
+            print(f"Run ID          : {run_id}")
             print(f"Best parameters : {best_params}")
+            print(f"Threshold       : {decision_threshold:.4f}")
             print(f"Test metrics    : {test_metrics}")
             print(f"Promotion       : {'PASS' if passed else 'NO'}")
 
