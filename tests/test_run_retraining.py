@@ -114,6 +114,12 @@ def test_retraining_promotion_gate(
     champion = Mock()
     challenger = Mock()
 
+    challenger.predict_proba.side_effect = lambda X: (
+        pd.DataFrame(
+            [[0.4, 0.6]] * len(X)
+        ).to_numpy()
+    )
+
     monkeypatch.setattr(
         "src.models.run_retraining.build_estimator",
         Mock(),
@@ -157,16 +163,37 @@ def test_retraining_promotion_gate(
     assert result["promote"] == (expected == "PROMOTE")
     assert result["adaptation_rows"] == 42
     assert result["evaluation_rows"] == 18
-    assert result["retraining_rows"] == 102
+    assert result["adaptation_train_rows"] == 33
+    assert result["validation_rows"] == 9
+    assert result["retraining_rows"] == 93
+
+    assert result["champion_threshold"] == 0.50
+    assert 0.15 <= result["challenger_threshold"] <= 0.85
     assert result["registry_updated"] is False
 
     challenger.fit.assert_called_once()
 
     X_fit, y_fit = challenger.fit.call_args.args
 
-    assert len(X_fit) == 102
-    assert len(y_fit) == 102
+    assert len(X_fit) == 93
+    assert len(y_fit) == 93
     assert metrics.call_count == 2
+
+    assert metrics.call_args_list[0].kwargs[
+        "threshold"
+    ] == result["champion_threshold"]
+
+    assert metrics.call_args_list[1].kwargs[
+        "threshold"
+    ] == result["challenger_threshold"]
+
+    X_validation = challenger.predict_proba.call_args.args[0]
+    X_evaluation = metrics.call_args_list[1].args[1]
+
+    assert len(X_validation) == 9
+    assert set(X_validation.index).isdisjoint(
+        X_evaluation.index
+    )
 
     champion_eval = metrics.call_args_list[0].args
     challenger_eval = metrics.call_args_list[1].args
@@ -350,6 +377,13 @@ def test_challenger_passed_to_registry(
 
     metadata = Mock()
     metadata.model = champion
+    metadata.decision_threshold = 0.65
+
+    challenger.predict_proba.side_effect = lambda X: (
+        pd.DataFrame(
+            [[0.4, 0.6]] * len(X)
+        ).to_numpy()
+    )
 
     monkeypatch.setattr(
         "src.models.run_retraining.build_estimator",
@@ -414,6 +448,12 @@ def test_challenger_passed_to_registry(
     arguments = register.call_args.kwargs
 
     assert arguments["challenger"] is challenger
+
+    assert result["champion_threshold"] == 0.65
+
+    assert arguments["decision_threshold"] == (
+        result["challenger_threshold"]
+    )
     assert arguments["champion"] is metadata
     assert arguments["allow_promotion"] is False
 
@@ -523,3 +563,24 @@ def test_prediction_log_cannot_trigger_batch_retraining(
     assert result["promote"] is False
 
     loader.assert_not_called()
+
+
+def test_missing_champion_threshold(params, dataset):
+    champion = Mock()
+    metadata = Mock()
+    metadata.model = champion
+    metadata.decision_threshold = None
+
+    result = run_retraining(
+        {"decision": {"trigger": True}},
+        dataset.iloc[:60].copy(),
+        dataset.iloc[60:].copy(),
+        params,
+        champion=champion,
+        champion_metadata=metadata,
+        algorithm="random_forest",
+        best_params={"n_estimators": 10},
+    )
+
+    assert result["status"] == "THRESHOLD_UNAVAILABLE"
+    assert result["promote"] is False

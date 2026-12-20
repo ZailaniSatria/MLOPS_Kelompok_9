@@ -191,7 +191,12 @@ def test_real_challenger_training(
     assert result["original_train_rows"] == 180
     assert result["adaptation_rows"] == 84
     assert result["evaluation_rows"] == 36
-    assert result["retraining_rows"] == 264
+    assert result["adaptation_train_rows"] == 67
+    assert result["validation_rows"] == 17
+    assert result["retraining_rows"] == 247
+
+    assert result["champion_threshold"] == 0.50
+    assert 0.15 <= result["challenger_threshold"] <= 0.85
 
     for metric in ("recall", "f1", "pr_auc"):
         assert 0 <= result["champion_metrics"][metric] <= 1
@@ -371,6 +376,8 @@ def test_mlflow_registry_integration(
     assert result["status"] == expected_status
 
     assert result["challenger_run_id"] is not None
+    assert result["champion_threshold"] == 0.65
+    assert 0.15 <= result["challenger_threshold"] <= 0.85
 
     challenger_run = isolated_registry.get_run(
         result["challenger_run_id"]
@@ -380,6 +387,10 @@ def test_mlflow_registry_integration(
         challenger_run.data.tags["stage"]
         == "automated_retraining"
     )
+
+    assert float(
+        challenger_run.data.params["decision_threshold"]
+    ) == result["challenger_threshold"]
 
     for metric in ("recall", "f1", "pr_auc"):
         assert (
@@ -403,6 +414,10 @@ def test_mlflow_registry_integration(
         )
 
         assert loaded_champion is not None
+
+        assert loaded_champion.decision_threshold == (
+            result["challenger_threshold"]
+        )
 
         assert (
             loaded_champion.version
