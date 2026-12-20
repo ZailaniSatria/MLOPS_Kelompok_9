@@ -27,7 +27,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Machine Failure Prediction API",
     description="MLOps Kelompok 9 - AI4I 2020",
-    version="0.1.0",
+    version="0.2.0",
     lifespan=lifespan,
 )
 
@@ -44,12 +44,15 @@ def health(request: Request):
         "model_version": (
             champion.version if champion else None
         ),
+        "decision_threshold": (
+            champion.decision_threshold if champion else None
+        ),
     }
 
 
 @app.post("/predict", response_model=PredictionResponse)
 def predict(data: PredictionRequest, request: Request):
-    """Melakukan prediksi menggunakan model champion."""
+    """Melakukan prediksi menggunakan threshold champion."""
 
     champion = request.app.state.champion
 
@@ -66,13 +69,15 @@ def predict(data: PredictionRequest, request: Request):
 
         model = champion.model
 
-        prediction = int(model.predict(features)[0])
-
         classes = list(model.classes_)
         positive_index = classes.index(1)
 
         probability = float(
             model.predict_proba(features)[0][positive_index]
+        )
+
+        prediction = int(
+            probability >= champion.decision_threshold
         )
 
         response = PredictionResponse(
