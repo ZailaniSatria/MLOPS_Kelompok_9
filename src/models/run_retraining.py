@@ -17,12 +17,17 @@ from src.models.evaluate import (
     calculate_metrics,
 )
 from src.models.promotion import evaluate_promotion
-from src.models.registry_adapter import load_champion_model
+from src.models.registry_adapter import (
+    load_champion_model,
+    validate_threshold,
+)
 from src.models.registry_promotion import register_challenger
 from src.models.retrain import (
     prepare_adaptation,
     split_adaptation_evaluation,
+    split_adaptation_validation,
 )
+from src.models.tune import find_best_threshold
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 
@@ -94,6 +99,21 @@ def run_retraining(
             "Promosi memerlukan penyimpanan challenger."
         )
 
+    champion_threshold = 0.50
+
+    if champion_metadata is not None:
+        if champion_metadata.decision_threshold is None:
+            return {
+                "status": "THRESHOLD_UNAVAILABLE",
+                "trigger": True,
+                "promote": False,
+                "reason": "Decision threshold champion belum tersedia.",
+            }
+
+        champion_threshold = validate_threshold(
+            champion_metadata.decision_threshold
+        )
+
     random_state = params["project"]["random_state"]
 
     adaptation, evaluation = split_adaptation_evaluation(
@@ -102,10 +122,19 @@ def run_retraining(
         random_state=random_state,
     )
 
+    adaptation_train, validation = split_adaptation_validation(
+        adaptation,
+        validation_ratio=0.20,
+        random_state=random_state,
+    )
+
     retraining_data = prepare_adaptation(
         train,
-        adaptation,
+        adaptation_train,
     )
+
+    X_validation = validation[RAW_FEATURE_COLUMNS]
+    y_validation = validation[TARGET_COLUMN]
 
     X_train = retraining_data[RAW_FEATURE_COLUMNS]
     y_train = retraining_data[TARGET_COLUMN]
@@ -127,16 +156,30 @@ def run_retraining(
 
     challenger.fit(X_train, y_train)
 
+    validation_probabilities = challenger.predict_proba(
+        X_validation
+    )[:, 1]
+
+    challenger_threshold, validation_f1, validation_recall = (
+        find_best_threshold(
+            validation_probabilities,
+            y_validation,
+            min_recall=params["promotion"]["min_recall"],
+        )
+    )
+
     champion_metrics = calculate_metrics(
         champion,
         X_eval,
         y_eval,
+        threshold=champion_threshold,
     )
 
     challenger_metrics = calculate_metrics(
         challenger,
         X_eval,
         y_eval,
+        threshold=challenger_threshold,
     )
 
     promotion = evaluate_promotion(
@@ -152,6 +195,12 @@ def run_retraining(
         "algorithm": algorithm,
         "original_train_rows": len(train),
         "adaptation_rows": len(adaptation),
+        "adaptation_train_rows": len(adaptation_train),
+        "validation_rows": len(validation),
+        "champion_threshold": champion_threshold,
+        "challenger_threshold": challenger_threshold,
+        "validation_f1": validation_f1,
+        "validation_recall": validation_recall,
         "evaluation_rows": len(evaluation),
         "retraining_rows": len(retraining_data),
         "champion_metrics": champion_metrics,
@@ -171,6 +220,7 @@ def run_retraining(
             params=params,
             algorithm=algorithm,
             best_params=best_params,
+            decision_threshold=challenger_threshold,
             tests_passed=tests_passed,
             allow_promotion=allow_promotion,
         )

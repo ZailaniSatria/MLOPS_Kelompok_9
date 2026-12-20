@@ -5,6 +5,7 @@ import mlflow.sklearn
 from mlflow import MlflowClient
 
 from src.models.promotion import evaluate_promotion
+from src.models.registry_adapter import validate_threshold
 
 
 def register_challenger(
@@ -16,6 +17,7 @@ def register_challenger(
     *,
     algorithm,
     best_params,
+    decision_threshold,
     tests_passed=False,
     allow_promotion=False,
 ):
@@ -76,6 +78,10 @@ def register_challenger(
         })
 
         mlflow.log_params(best_params)
+        mlflow.log_param(
+            "decision_threshold",
+            validate_threshold(decision_threshold),
+        )
 
         mlflow.log_metrics({
             f"champion_{key}": value
