@@ -286,6 +286,8 @@ def registry_champion(
     with mlflow.start_run(
         run_name="isolated_champion"
     ):
+        mlflow.log_param("decision_threshold", 0.65)
+
         model_info = mlflow.sklearn.log_model(
             sk_model=champion,
             name="champion_model",
@@ -316,6 +318,7 @@ def registry_champion(
     )
 
     assert loaded is not None
+    assert loaded.decision_threshold == 0.65
 
     return loaded
 
