@@ -48,6 +48,7 @@ def promotion_config():
         "best_params": {
             "n_estimators": 30,
         },
+        "decision_threshold": 0.35,
         "tests_passed": True,
         "allow_promotion": True,
     }
@@ -110,6 +111,11 @@ def test_register_and_promote(
     )
 
     assert result["status"] == "PROMOTED"
+
+    module.log_param.assert_called_once_with(
+        "decision_threshold",
+        0.35,
+    )
     assert result["champion_version"] == "3"
     assert result["challenger_version"] == "4"
     assert result["registry_updated"] is True
