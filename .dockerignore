@@ -21,3 +21,5 @@ docs/
 *.db
 *.sqlite
 *.sqlite3
+.venv_k4/
+api/monitoring_adapter.py.

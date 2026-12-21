@@ -161,3 +161,68 @@ def test_positive_class_mapping(client, mock_champion):
 
     assert response.status_code == 200
     assert response.json()["failure_probability"] == 0.85
+
+
+@pytest.mark.parametrize(
+    "probability, threshold, expected_prediction",
+    [
+        (0.60, 0.65, 0),
+        (0.65, 0.65, 1),
+        (0.80, 0.65, 1),
+        (0.40, 0.50, 0),
+        (0.40, 0.35, 1),
+    ],
+)
+def test_custom_decision_threshold(
+    client,
+    mock_champion,
+    probability,
+    threshold,
+    expected_prediction,
+):
+    mock_champion.decision_threshold = threshold
+
+    mock_champion.model.predict_proba.return_value = np.array(
+        [[1 - probability, probability]]
+    )
+
+    response = client.post("/predict", json=VALID_PAYLOAD)
+
+    assert response.status_code == 200
+    assert response.json()["prediction"] == expected_prediction
+    assert response.json()["failure_probability"] == probability
+
+    mock_champion.model.predict.assert_not_called()
+
+
+def test_health_decision_threshold(client, mock_champion):
+    mock_champion.decision_threshold = 0.65
+
+    response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json()["decision_threshold"] == 0.65
+
+
+def test_prediction_log_custom_threshold(
+    client,
+    mock_champion,
+    tmp_path,
+):
+    mock_champion.decision_threshold = 0.65
+
+    mock_champion.model.predict_proba.return_value = np.array(
+        [[0.40, 0.60]]
+    )
+
+    response = client.post("/predict", json=VALID_PAYLOAD)
+
+    assert response.status_code == 200
+    assert response.json()["prediction"] == 0
+
+    log_path = tmp_path / "predictions.jsonl"
+    record = json.loads(log_path.read_text(encoding="utf-8"))
+
+    assert record["prediction"] == 0
+    assert record["failure_probability"] == 0.60
+    assert record["model_version"] == "test-1"
