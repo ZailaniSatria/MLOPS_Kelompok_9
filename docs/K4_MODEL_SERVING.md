@@ -7,6 +7,7 @@
 - Penanggung jawab: Feby Angelina (123450039)
 - Komponen: K4 — Model Serving and Deployment
 - Framework: FastAPI
+- API version: 0.2.0
 - Model Registry: MLflow
 - Containerization: Docker
 - Python: 3.11
@@ -48,7 +49,7 @@ kemudian memuat versi tersebut secara spesifik.
 Model dimuat saat aplikasi dijalankan. Restart aplikasi
 diperlukan untuk memuat champion terbaru.
 
-Model harus mendukung predict dan predict_proba serta
+Model harus mendukung predict_proba, memiliki kelas 0 dan 1, serta
 menerima enam fitur mentah sesuai skema preprocessing.
 
 ## 5. Menjalankan API Secara Lokal
@@ -88,7 +89,8 @@ Respons aktual saat NO_CHAMPION:
 {
   "status": "degraded",
   "model_loaded": false,
-  "model_version": null
+  "model_version": null,
+  "decision_threshold": null
 }
 ```
 
@@ -189,7 +191,7 @@ menjamin model champion tersedia.
 
 ## 10. Hasil Pengujian
 
-Tanggal pengujian: 14 Desember 2026.
+Riwayat pengujian awal: 14 Desember 2026.
 
 | Pengujian | Hasil | Status |
 |---|---|---|
@@ -247,7 +249,8 @@ Kebutuhan integrasi K6:
 - Ketersediaan actual label untuk evaluasi performa.
 
 Docker image berhasil dibangun melalui GitHub Actions.
-Pengujian runtime container masih belum dilakukan.
+Pengujian runtime container telah dilakukan secara lokal.
+Hasil terbaru tersedia pada bagian 17.
 
 ## 13. Pull Request
 
@@ -336,3 +339,130 @@ prediction log, reference data, dan label aktual.
 
 Adapter belum menjalankan monitoring atau retraining
 secara otomatis.
+
+
+## 15. Integrasi Decision Threshold
+
+API versi 0.2.0 menggunakan decision threshold yang
+tersimpan pada parameter run MLflow model champion.
+
+Model loader melakukan validasi terhadap:
+
+- Ketersediaan alias champion.
+- Ketersediaan run ID.
+- Ketersediaan decision threshold.
+- Threshold finite pada rentang 0–1.
+- Dukungan predict_proba.
+- Ketersediaan kelas 0 dan 1.
+
+Prediksi kelas 1 diberikan apabila probabilitas kegagalan
+lebih besar atau sama dengan decision threshold champion.
+
+Endpoint /health menampilkan decision_threshold.
+Format respons prediksi dan prediction log tetap
+dipertahankan untuk kompatibilitas dengan K6.
+
+Apabila threshold tidak tersedia atau tidak valid,
+model tidak digunakan untuk melayani prediksi.
+
+## 16. Integrasi K4 dan K7
+
+Branch feat/k4-serving-integration telah disinkronkan
+dengan origin/main setelah PR #11 berhasil di-merge.
+
+K7 menyimpan decision threshold challenger pada MLflow.
+Apabila challenger dipromosikan menjadi champion,
+K4 dapat memuat model dan threshold terbaru setelah
+aplikasi dijalankan ulang.
+
+## 17. Validasi Docker Runtime
+
+Docker build dan runtime telah berhasil diuji secara
+lokal menggunakan Docker Desktop pada macOS sebelum
+sinkronisasi akhir dengan K7.
+
+| Pemeriksaan | Hasil |
+|---|---|
+| Docker build | PASS |
+| Container startup | PASS |
+| Docker healthcheck | Healthy |
+| Swagger UI | PASS |
+| GET /health | HTTP 200 |
+| POST /predict tanpa champion | HTTP 503 |
+| POST /predict input tidak valid | HTTP 422 |
+
+Docker healthcheck menunjukkan aplikasi dapat merespons
+request, bukan menjamin ketersediaan champion produksi.
+
+## 18. Hasil Validasi Akhir K4
+
+Tanggal pengujian: 21 Desember 2026.
+
+Environment:
+
+- macOS
+- Python 3.11.18
+- MLflow 3.18.2
+- XGBoost 3.2.0
+- Pytest 9.2.0
+
+| Pengujian | Hasil |
+|---|---|
+| API testing | 16 passed |
+| Model loader testing | 16 passed |
+| MLflow Registry integration | 1 passed |
+| Monitoring adapter K4–K6 | 7 passed |
+| Total | 40 passed |
+| Failed | 0 |
+| Warnings | 2 |
+| Durasi | 4508.17 detik |
+| Ruff pada api, src, dan tests | All checks passed |
+
+Seluruh pengujian K4 berhasil setelah sinkronisasi K7.
+
+Pengujian MLflow Registry menggunakan model sintetis,
+database SQLite terisolasi, dan artefak sementara.
+
+Pengujian seluruh repository gabungan belum selesai
+dijalankan secara lokal dan masih memerlukan validasi CI.
+
+## 19. Bukti Validasi API Lokal
+
+FastAPI versi 0.2.0 berhasil dijalankan menggunakan Uvicorn.
+
+Swagger UI:
+http://127.0.0.1:8000/docs
+
+Health check:
+http://127.0.0.1:8000/health
+
+Respons aktual:
+
+```json
+{
+  "status": "degraded",
+  "model_loaded": false,
+  "model_version": null,
+  "decision_threshold": null
+}
+```
+
+Status degraded sesuai dengan mekanisme penanganan
+ketidaktersediaan model champion.
+
+Screenshot Swagger UI dan health check telah
+didokumentasikan untuk kebutuhan laporan akhir.
+
+## 20. Status Akhir dan Keterbatasan
+
+Implementasi model serving, decision threshold,
+prediction logging, integrasi monitoring, dan Docker
+telah selesai divalidasi sesuai ruang lingkup K4.
+
+Prediksi menggunakan champion produksi belum tervalidasi
+karena model champion belum tersedia pada registry
+yang digunakan.
+
+Validasi CI, review Pull Request, dan merge branch
+integrasi terbaru masih perlu diselesaikan.
+
